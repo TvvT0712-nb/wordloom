@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wordloom — weave words that cross</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>WORDLOOM</h1>
+    <p class="tagline">Weave words. Cross the threads.</p>
+    <div class="hud">
+      <div class="hud-box"><span class="hud-label">SCORE</span><span id="score">0</span></div>
+      <div class="hud-box"><span class="hud-label">TIME</span><span id="timer">3:00</span></div>
+      <div class="hud-box"><span class="hud-label">WORDS</span><span id="word-count">0</span></div>
+    </div>
+  </header>
+
+  <main>
+    <section id="board-wrap">
+      <div id="board-box">
+        <svg id="threads" viewBox="0 0 500 500" aria-hidden="true"></svg>
+        <div id="board" role="grid" aria-label="Letter board"></div>
+      </div>
+      <div id="current-word"><span id="current-text">&nbsp;</span></div>
+      <div id="message" role="status">Trace a word on the board, then press Enter.</div>
+      <div class="controls">
+        <button id="btn-submit" type="button">Weave it ↵</button>
+        <button id="btn-clear" type="button">Clear ✕</button>
+        <button id="btn-howto" type="button">How to play ?</button>
+        <button id="btn-new" type="button">New game ↻</button>
+      </div>
+    </section>
+
+    <aside id="side">
+      <h2>Woven words</h2>
+      <ol id="found-list"></ol>
+      <p id="empty-note">No words woven yet — your first word can start anywhere.</p>
+      <div id="twist">
+        <h2>The twist</h2>
+        <p>Every word you weave stays on the board as a <strong>coloured thread</strong>.
+        Your next word must <strong>cross</strong> a thread — reuse a woven letter —
+        and each crossing earns <strong>+25</strong>. Long chains across many threads
+        are where the big scores live.</p>
+      </div>
+    </aside>
+  </main>
+
+  <footer>Wordloom — an original word game. No network, no accounts, just letters.</footer>
+</div>
+
+<div id="overlay" class="overlay">
+  <div class="panel" id="panel-start">
+    <h2>WORDLOOM</h2>
+    <p class="lede">A word game where every word you find becomes a thread — and the next word has to cross it.</p>
+    <h3>How to play</h3>
+    <ol class="rules">
+      <li><strong>Trace a word</strong> — click or type letters on adjacent tiles (up, down, sideways, diagonal). Words need at least 3 letters and must be real English words.</li>
+      <li><strong>Weave it</strong> — press <kbd>Enter</kbd> or the “Weave it” button. Your word stays on the board as a coloured thread. 10 points per letter.</li>
+      <li><strong>Cross the threads</strong> — after your first word, every new word must reuse a woven tile. Each crossing earns +25. Cross two threads, earn +50.</li>
+      <li><strong>Beat the clock</strong> — you have 3 minutes. The round ends when time runs out; your best word and final score are shown.</li>
+    </ol>
+    <h3>Controls</h3>
+    <p class="controls-note">Mouse: click tiles to trace, click again to step back. Keyboard: type letters to trace, <kbd>Backspace</kbd> to step back, <kbd>Enter</kbd> to weave, <kbd>Esc</kbd> to clear.</p>
+    <button id="btn-start" type="button" class="big">Start weaving ▶</button>
+  </div>
+
+  <div class="panel" id="panel-howto" hidden>
+    <h2>How to play</h2>
+    <ol class="rules">
+      <li>Trace a word on adjacent tiles — at least 3 letters, a real English word.</li>
+      <li>Press <kbd>Enter</kbd> to weave it. It stays on the board as a coloured thread: 10 points per letter.</li>
+      <li>After the first word, every new word must <strong>cross</strong> a thread — reuse a woven tile. Each crossing: +25.</li>
+      <li>3 minutes on the clock. Most woven words and best word win the bragging rights.</li>
+    </ol>
+    <p class="controls-note">Mouse: click tiles to trace. Keyboard: type letters, <kbd>Backspace</kbd> to step back, <kbd>Enter</kbd> to weave, <kbd>Esc</kbd> to clear.</p>
+    <button id="btn-close-howto" type="button" class="big">Back to the board</button>
+  </div>
+
+  <div class="panel" id="panel-end" hidden>
+    <h2>Time’s up!</h2>
+    <p class="lede">Your loom is full. Here is how you did:</p>
+    <dl class="stats">
+      <div><dt>Final score</dt><dd id="final-score">0</dd></div>
+      <div><dt>Words woven</dt><dd id="final-count">0</dd></div>
+      <div><dt>Best word</dt><dd id="final-best">—</dd></div>
+      <div><dt>Threads crossed</dt><dd id="final-cross">0</dd></div>
+    </dl>
+    <ol id="final-list"></ol>
+    <button id="btn-again" type="button" class="big">Weave again ↻</button>
+  </div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
