@@ -2,7 +2,7 @@
 // Run: node --test tests/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, submitPath, letterAt, findableWords, scoreWord } from '../game/src/engine.js';
+import { createGame, submitPath, letterAt, findableWords, scoreWord, createTyper, neighboursOf } from '../game/src/engine.js';
 import { WORDS, isWord } from '../game/src/words.js';
 import { mulberry32 } from '../game/src/rng.js';
 
@@ -178,6 +178,100 @@ test('scoreWord: length points plus crossing bonus', () => {
   assert.equal(scoreWord('cat', 0), 30);
   assert.equal(scoreWord('cats', 1), 40 + 25);
   assert.equal(scoreWord('planet', 2), 60 + 50);
+});
+
+test('long words earn a bonus', () => {
+  // Find a seed whose board offers a 6+ letter word as the first weave.
+  let game = null;
+  let longWord = '';
+  for (let seed = 1; seed <= 40 && !game; seed++) {
+    const g = createGame(seed);
+    const w = findableWords(g).find((x) => x.length >= 6);
+    if (w) {
+      game = g;
+      longWord = w;
+    }
+  }
+  assert.ok(game, 'no 6+ letter word found on 40 seeds');
+  const res = submitPath(game, game.pathFor(longWord));
+  assert.equal(res.ok, true);
+  assert.equal(res.points, longWord.length * 10 + 20, `no long-word bonus on ${longWord}`);
+});
+
+test('tapestry goal pays +100 once at 8 words', () => {
+  const game = createGame(11);
+  let woven = 0;
+  while (woven < 9) {
+    const words = findableWords(game).filter((w) => !game.found.includes(w));
+    let progressed = false;
+    for (const w of [...words].sort((a, b) => b.length - a.length)) {
+      const p = game.pathFor(w);
+      if (!p) continue;
+      if (game.found.length > 0 && !p.some((t) => game.woven.has(t))) continue;
+      const before = game.score;
+      const res = submitPath(game, p);
+      assert.equal(res.ok, true, `${w} rejected: ${res.reason}`);
+      if (woven === 7) {
+        // 8th word: exactly +100 goal bonus on top of letter/crossing/long-word points.
+        const base = w.length * 10 + res.crossings * 25 + (w.length >= 6 ? 20 : 0);
+        assert.equal(res.points, base + 100, 'tapestry bonus missing on 8th word');
+        assert.equal(game.goalMet, true);
+      }
+      if (woven === 8) {
+        const base = w.length * 10 + res.crossings * 25 + (w.length >= 6 ? 20 : 0);
+        assert.equal(res.points, base, 'tapestry bonus paid twice');
+      }
+      woven++;
+      progressed = true;
+      break;
+    }
+    assert.ok(progressed, `stuck after ${woven} words`);
+  }
+  assert.equal(game.found.length, 9);
+});
+
+test('seeded grid always has at least 12 findable words across 60 seeds', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    const game = createGame(seed);
+    const found = findableWords(game);
+    assert.ok(found.length >= 12, `seed ${seed}: only ${found.length} findable`);
+  }
+});
+
+test('typing traces any findable word, even where greedy fails', () => {
+  // A greedy first match walks into a dead end (typing SPACE on seed 2 stops
+  // at S, UNION on another board stops at UNN). The typer keeps every path
+  // consistent with the letters typed, so any word on the board types clean.
+  for (let seed = 1; seed <= 20; seed++) {
+    const words = findableWords(createGame(seed)).filter((w) => w.length >= 5).slice(0, 5);
+    assert.ok(words.length > 0, `seed ${seed}: no 5+ letter words`);
+    for (const word of words) {
+      // A fresh game per word: each word is woven as the first word, so no
+      // crossing is required and the test isolates the typing itself.
+      const game = createGame(seed);
+      const typer = createTyper(game);
+      for (const ch of word) {
+        const traced = typer.type(ch);
+        assert.ok(traced !== null, `seed ${seed}: typer stuck typing ${word} at ${ch}`);
+      }
+      assert.equal(typer.path.map((i) => game.grid[i]).join(''), word);
+      const res = submitPath(game, typer.path);
+      assert.equal(res.ok, true, `seed ${seed}: ${word} rejected: ${res.reason}`);
+    }
+  }
+});
+
+test('typer returns null when the letter cannot continue the path', () => {
+  const game = createGame(11);
+  const typer = createTyper(game);
+  // Type a prefix, then a letter no neighbour holds.
+  const first = game.grid[0];
+  assert.ok(typer.type(first) !== null);
+  const cands = neighboursOf(typer.path[typer.path.length - 1])
+    .map((i) => game.grid[i]);
+  const missing = 'abcdefghijklmnopqrstuvwxyz'.split('').find((c) => !cands.includes(c));
+  assert.ok(missing, 'every letter is a neighbour here, cannot test null');
+  assert.equal(typer.type(missing), null);
 });
 
 test('game ends after the timer and reports stats', () => {

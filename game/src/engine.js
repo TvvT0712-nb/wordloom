@@ -7,6 +7,13 @@ import { mulberry32 } from './rng.js';
 
 export const SIZE = 5;
 export const ROUND_SECONDS = 180;
+// A word of 6+ letters earns a long-word bonus; weaving TAPESTRY_GOAL words
+// completes the tapestry for a one-off bonus. Both are visible depth: the
+// player always has a next thing to chase beyond the next word.
+export const LONG_WORD_MIN = 6;
+export const LONG_WORD_BONUS = 20;
+export const TAPESTRY_GOAL = 8;
+export const TAPESTRY_BONUS = 100;
 
 // Weighted letter frequencies (rough English), so boards stay playable.
 const LETTER_BAG =
@@ -114,13 +121,22 @@ export function createGame(seed) {
   const rand = mulberry32(seed);
   let grid = randomGrid(rand);
   // Regenerate until the board is playable: enough vowels and enough words.
+  // Keep the best grid seen, so even if no grid passes in 400 tries the
+  // board handed back is the most playable one generated, never a bare miss.
+  let bestGrid = grid;
+  let bestCount = findableWords({ grid }).length;
   let attempts = 0;
   while (attempts < 400) {
-    const probe = { grid };
-    if (vowelsOk(grid) && findableWords(probe).length >= 12) break;
+    const count = findableWords({ grid }).length;
+    if (count > bestCount) {
+      bestCount = count;
+      bestGrid = grid;
+    }
+    if (vowelsOk(grid) && count >= 12) break;
     grid = randomGrid(rand);
     attempts++;
   }
+  if (bestCount < 12) grid = bestGrid;
   const game = {
     seed,
     grid,
@@ -130,6 +146,7 @@ export function createGame(seed) {
     threads: [],
     timeLeft: ROUND_SECONDS,
     over: false,
+    goalMet: false,
     pathFor(word) {
       return pathForWord(game, word);
     },
@@ -148,6 +165,7 @@ export function createGame(seed) {
         bestWord,
         score: game.score,
         threads: game.threads.length,
+        goalMet: game.goalMet,
       };
     },
   };
@@ -156,6 +174,69 @@ export function createGame(seed) {
 
 export function letterAt(game, row, col) {
   return game.grid[row * SIZE + col];
+}
+
+// Typing state machine: the player types letters one at a time and the game
+// traces a path. Many paths can spell the same prefix, so the typer keeps
+// every path consistent with the letters typed so far and shows the first;
+// when the next letter cannot extend the shown path but can extend another,
+// the shown path switches to a viable one. Typing a word that is on the
+// board therefore always traces it, instead of dying in a greedy dead end
+// (a greedy first match walks into one: typing UNION on one board stops at
+// UNN, typing SPACE on seed 2 stops at S). States are capped so a board of
+// one repeated letter cannot blow the set up.
+export function createTyper(game) {
+  const MAX_STATES = 200;
+  let states = [];
+  const nodeFor = (path) => {
+    let node = TRIE;
+    for (const t of path) {
+      node = node.next.get(game.grid[t]);
+      if (!node) return null;
+    }
+    return node;
+  };
+  return {
+    get path() {
+      return states.length ? states[0].path : [];
+    },
+    // Rebuild the state set from a clicked path (one state; typing extends it).
+    sync(path) {
+      states = [{ path: [...path], node: nodeFor(path) }];
+    },
+    reset() {
+      states = [];
+    },
+    // Type one letter; returns the displayed path, or null if no path can
+    // extend with this letter.
+    type(ch) {
+      const seeds = states.length ? states : [{ path: [], node: TRIE }];
+      const next = [];
+      for (const s of seeds) {
+        if (s.node === null) {
+          // Clicked gibberish has no trie node: fall back to a greedy match.
+          const last = s.path.length ? s.path[s.path.length - 1] : null;
+          const cands = last === null ? [...Array(SIZE * SIZE).keys()] : NEIGHBOURS.get(last);
+          const pick = cands.find((i) => !s.path.includes(i) && game.grid[i] === ch);
+          if (pick !== undefined) next.push({ path: [...s.path, pick], node: null });
+          continue;
+        }
+        const child = s.node.next.get(ch);
+        if (!child) continue;
+        const last = s.path.length ? s.path[s.path.length - 1] : null;
+        const cands = last === null ? [...Array(SIZE * SIZE).keys()] : NEIGHBOURS.get(last);
+        for (const i of cands) {
+          if (s.path.includes(i) || game.grid[i] !== ch) continue;
+          next.push({ path: [...s.path, i], node: child });
+          if (next.length >= MAX_STATES) break;
+        }
+        if (next.length >= MAX_STATES) break;
+      }
+      if (!next.length) return null;
+      states = next;
+      return states[0].path;
+    },
+  };
 }
 
 // Score: 10 points per letter, +25 per thread crossed.
@@ -198,10 +279,17 @@ export function submitPath(game, path) {
       reason: 'New words must CROSS an existing thread — reuse a woven tile.',
     };
   }
-  const points = scoreWord(word, crossings);
+  const bonuses = [];
+  if (word.length >= LONG_WORD_MIN) bonuses.push({ kind: 'long', points: LONG_WORD_BONUS });
+  if (!game.goalMet && game.found.length + 1 >= TAPESTRY_GOAL) {
+    game.goalMet = true;
+    bonuses.push({ kind: 'tapestry', points: TAPESTRY_BONUS });
+  }
+  const points =
+    scoreWord(word, crossings) + bonuses.reduce((sum, b) => sum + b.points, 0);
   game.score += points;
   game.found.push(word);
   for (const t of path) game.woven.add(t);
-  game.threads.push({ word, path: [...path], crossings });
-  return { ok: true, word, points, crossings };
+  game.threads.push({ word, path: [...path], crossings, points, bonuses });
+  return { ok: true, word, points, crossings, bonuses, goalMet: game.goalMet };
 }

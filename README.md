@@ -13,7 +13,8 @@ An original browser word game built for the [make.fun competition “Build a Wor
 1. **Trace a word** — click or type letters on adjacent tiles (up, down, sideways, diagonal). At least 3 letters, a real English word.
 2. **Weave it** — press Enter. Your word stays on the board as a coloured thread. 10 points per letter.
 3. **Cross the threads** — after your first word, every new word must reuse a woven tile. Each crossing earns +25. Cross two threads, earn +50.
-4. **Beat the clock** — 3 minutes. Final score, best word and threads crossed are shown at the end.
+4. **Long words and the tapestry** — words of 6+ letters earn +20. Weave 8 words to complete the tapestry for +100.
+5. **Beat the clock** — 3 minutes. Final score, best word and threads crossed are shown at the end.
 
 ## Play it
 
@@ -28,7 +29,7 @@ Mouse and keyboard both work: click tiles to trace (click the last tile to step 
 
 ## Layout
 
-- `game/` — the game itself (static files, no build step): `index.html`, `style.css`, `src/engine.js` (pure rules), `src/words.js` (2,099-word dictionary), `src/rng.js` (seeded RNG), `src/ui.js`, `src/main.js`
+- `game/` — the game itself (static files, no build step): `index.html`, `style.css`, `src/engine.js` (pure rules), `src/words.js` (2,111-word dictionary), `src/rng.js` (seeded RNG), `src/ui.js`, `src/main.js`
 - `tests/` — engine tests: `node --test tests/engine.test.mjs`
 - `screenshots/` — 3 real renders of the game (start / mid-game / end)
 - `main.ts` — the hand-in program: copies `game/` + `screenshots/` to the output dir and writes `dossier.json`

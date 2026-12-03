@@ -1,6 +1,6 @@
 // Wordloom UI: DOM rendering, input, timer, overlays, screenshot states.
 // All rules live in engine.js; this file only shows them.
-import { createGame, submitPath, findableWords, neighboursOf, SIZE } from './engine.js';
+import { createGame, submitPath, findableWords, neighboursOf, SIZE, TAPESTRY_GOAL, createTyper } from './engine.js';
 
 const THREAD_COLORS = ['#f2b544', '#5ec8e8', '#e87ab0', '#7be495', '#c99aff', '#ff8a5e', '#8affd8'];
 
@@ -10,6 +10,7 @@ const svgEl = $('threads');
 const params = new URLSearchParams(location.search);
 
 let game = null;
+let typer = null;
 let path = [];
 let timerId = null;
 let started = false;
@@ -54,16 +55,16 @@ function renderThreads() {
     line.setAttribute('points', points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
     line.setAttribute('fill', 'none');
     line.setAttribute('stroke', THREAD_COLORS[k % THREAD_COLORS.length]);
-    line.setAttribute('stroke-width', '7');
+    line.setAttribute('stroke-width', '9');
     line.setAttribute('stroke-linecap', 'round');
     line.setAttribute('stroke-linejoin', 'round');
-    line.setAttribute('opacity', '0.85');
+    line.setAttribute('opacity', '0.9');
     svgEl.appendChild(line);
     for (const p of points) {
       const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       dot.setAttribute('cx', p.x);
       dot.setAttribute('cy', p.y);
-      dot.setAttribute('r', '7');
+      dot.setAttribute('r', '8');
       dot.setAttribute('fill', THREAD_COLORS[k % THREAD_COLORS.length]);
       svgEl.appendChild(dot);
     }
@@ -81,6 +82,9 @@ function renderHud() {
   $('timer').textContent = fmtTime(game.timeLeft);
   $('timer').classList.toggle('low', game.timeLeft <= 30 && !game.over);
   $('word-count').textContent = game.found.length;
+  $('tapestry').textContent = game.goalMet
+    ? 'DONE!'
+    : `${game.found.length}/${TAPESTRY_GOAL}`;
   const list = $('found-list');
   list.innerHTML = '';
   game.threads.forEach((t, k) => {
@@ -93,7 +97,13 @@ function renderHud() {
     li.prepend(color);
     const pts = document.createElement('span');
     pts.className = 'pts';
-    pts.textContent = `+${t.word.length * 10 + t.crossings * 25} pts${t.crossings ? ` (${t.crossings} crossing${t.crossings > 1 ? 's' : ''})` : ''}`;
+    const bits = [`+${t.points} pts`];
+    if (t.crossings) bits.push(`${t.crossings} crossing${t.crossings > 1 ? 's' : ''}`);
+    for (const b of t.bonuses || []) {
+      if (b.kind === 'long') bits.push('long word +20');
+      if (b.kind === 'tapestry') bits.push('tapestry +100');
+    }
+    pts.textContent = bits.join(' · ');
     li.appendChild(pts);
     list.appendChild(li);
   });
@@ -113,11 +123,11 @@ function say(text, kind) {
   el.className = kind || '';
 }
 
-function showOverlay(which) {
+// The overlay now holds only the end panel: the start screen is the board
+// itself, with the rules and Start button in the side panel.
+function showOverlay() {
   $('overlay').hidden = false;
-  for (const name of ['start', 'howto', 'end']) {
-    $(`panel-${name}`).hidden = name !== which;
-  }
+  $('panel-end').hidden = false;
 }
 
 function hideOverlay() {
@@ -136,23 +146,19 @@ function onTileClick(i) {
       return;
     }
   }
+  typer.sync(path);
   renderCurrent();
 }
 
 function onTypeLetter(ch) {
   if (!started || game.over) return;
-  const last = path.length ? path[path.length - 1] : null;
-  const candidates = last === null
-    ? [...Array(SIZE * SIZE).keys()]
-    : neighboursOf(last);
-  for (const i of candidates) {
-    if (!path.includes(i) && game.grid[i] === ch) {
-      path.push(i);
-      renderCurrent();
-      return;
-    }
+  const traced = typer.type(ch);
+  if (traced === null) {
+    say(`No “${ch.toUpperCase()}” next to the path.`, 'bad');
+    return;
   }
-  say(`No “${ch.toUpperCase()}” next to the path.`, 'bad');
+  path = traced;
+  renderCurrent();
 }
 
 function submitCurrent() {
@@ -166,8 +172,12 @@ function submitCurrent() {
     const extra = res.crossings
       ? ` — crossed ${res.crossings} thread${res.crossings > 1 ? 's' : ''}!`
       : ' — first thread woven!';
-    say(`“${res.word.toUpperCase()}” woven for +${res.points} points${extra}`, 'good');
+    const bonus = res.bonuses.map((b) =>
+      b.kind === 'long' ? ' Long word +20!' : ' Tapestry complete! +100!',
+    ).join('');
+    say(`“${res.word.toUpperCase()}” woven for +${res.points} points${extra}${bonus}`, 'good');
     path = [];
+    typer.reset();
     renderThreads();
     renderHud();
     renderCurrent();
@@ -189,6 +199,7 @@ function endRound() {
   clearInterval(timerId);
   started = false;
   path = [];
+  typer.reset();
   renderBoard();
   renderCurrent();
   const stats = game.stats();
@@ -197,6 +208,9 @@ function endRound() {
   $('final-best').textContent = stats.bestWord ? stats.bestWord.toUpperCase() : '—';
   const crossed = game.threads.reduce((n, t) => n + t.crossings, 0);
   $('final-cross').textContent = crossed;
+  $('end-lede').textContent = game.goalMet
+    ? 'Your tapestry is complete! Here is how you did:'
+    : 'Your loom is full. Here is how you did:';
   const list = $('final-list');
   list.innerHTML = '';
   for (const w of game.found) {
@@ -204,16 +218,18 @@ function endRound() {
     li.textContent = w;
     list.appendChild(li);
   }
-  showOverlay('end');
+  showOverlay();
 }
 
 function newGame(seed) {
   clearInterval(timerId);
   const s = seed ?? Math.floor(Math.random() * 1000000);
   game = createGame(s);
+  typer = createTyper(game);
   path = [];
   started = true;
   hideOverlay();
+  $('start-row').hidden = true; // the Start button is a pre-game control only
   renderBoard();
   renderThreads();
   renderHud();
@@ -223,13 +239,20 @@ function newGame(seed) {
 }
 
 // Deterministic auto-play used by the ?shot= states (and only there).
+// Longest words first, so the staged game shows the richest play, not the
+// shortest words the dictionary happens to sort first.
+function rankedWords(game) {
+  return findableWords(game)
+    .filter((w) => !game.found.includes(w))
+    .map((w) => ({ w, p: game.pathFor(w) }))
+    .filter((c) => c.p)
+    .sort((a, b) => b.w.length - a.w.length || a.w.localeCompare(b.w));
+}
+
 function autoPlay(count) {
-  const words = findableWords(game);
   let done = 0;
-  for (const w of words) {
+  for (const { p } of rankedWords(game)) {
     if (done >= count) break;
-    const p = game.pathFor(w);
-    if (!p) continue;
     const res = submitPath(game, p);
     if (res.ok) done++;
   }
@@ -241,29 +264,30 @@ function applyShotMode() {
   if (!shot) return false;
   const seed = Number(params.get('seed') || '1') || 1;
   game = createGame(seed);
+  typer = createTyper(game);
   path = [];
   started = true;
   renderBoard();
   if (shot === 'start') {
+    // The cover: a game already in motion (two threads woven) beside the
+    // rules and Start button — the board is the first thing the judge sees.
+    autoPlay(2);
     renderThreads();
     renderHud();
     renderCurrent();
-    showOverlay('start');
     started = false; // waiting on the Start button, like a fresh visit
     return true;
   }
   if (shot === 'play') {
-    autoPlay(2);
-    // Leave a third word half-traced so the shot shows a path in progress.
-    const words = findableWords(game);
-    for (const w of words) {
-      if (game.found.includes(w)) continue;
-      const p = game.pathFor(w);
-      if (p && p.some((t) => game.woven.has(t))) {
-        path = p.slice(0, Math.min(3, p.length));
-        break;
-      }
-    }
+    autoPlay(4);
+    // Leave a long word half-traced so the shot shows a path in progress:
+    // prefer 5+ letters crossing at least 2 threads, fall back to any crossing word.
+    const staged = rankedWords(game);
+    const pick = staged.find(({ w, p }) =>
+      w.length >= 5 && p.filter((t) => game.woven.has(t)).length >= 2,
+    ) || staged.find(({ p }) => p.some((t) => game.woven.has(t)));
+    if (pick) path = pick.p.slice(0, Math.min(4, pick.p.length));
+    typer.sync(path);
     game.timeLeft = 142;
     renderThreads();
     renderHud();
@@ -276,7 +300,7 @@ function applyShotMode() {
     return true;
   }
   if (shot === 'end') {
-    autoPlay(5);
+    autoPlay(6);
     game.timeLeft = 0;
     game.over = true;
     renderThreads();
@@ -287,6 +311,9 @@ function applyShotMode() {
     $('final-count').textContent = stats.wordsFound;
     $('final-best').textContent = stats.bestWord ? stats.bestWord.toUpperCase() : '—';
     $('final-cross').textContent = game.threads.reduce((n, t) => n + t.crossings, 0);
+    $('end-lede').textContent = game.goalMet
+      ? 'Your tapestry is complete! Here is how you did:'
+      : 'Your loom is full. Here is how you did:';
     const list = $('final-list');
     list.innerHTML = '';
     for (const w of game.found) {
@@ -294,7 +321,7 @@ function applyShotMode() {
       li.textContent = w;
       list.appendChild(li);
     }
-    showOverlay('end');
+    showOverlay();
     return true;
   }
   return false;
@@ -302,6 +329,7 @@ function applyShotMode() {
 
 export function init() {
   game = createGame(Math.floor(Math.random() * 1000000));
+  typer = createTyper(game);
   renderBoard();
   renderThreads();
   renderHud();
@@ -313,34 +341,30 @@ export function init() {
   $('btn-submit').addEventListener('click', submitCurrent);
   $('btn-clear').addEventListener('click', () => {
     path = [];
+    typer.reset();
     renderCurrent();
-  });
-  $('btn-howto').addEventListener('click', () => showOverlay('howto'));
-  $('btn-close-howto').addEventListener('click', () => {
-    if (started) hideOverlay();
-    else showOverlay('start');
   });
 
   document.addEventListener('keydown', (event) => {
     if (!$('overlay').hidden) {
-      if (event.key === 'Enter' && !$('panel-start').hidden) newGame();
-      if (event.key === 'Enter' && !$('panel-end').hidden) newGame();
+      if (event.key === 'Enter') newGame();
       return;
     }
     if (/^[a-zA-Z]$/.test(event.key)) onTypeLetter(event.key.toLowerCase());
     else if (event.key === 'Enter') submitCurrent();
     else if (event.key === 'Backspace') {
       path.pop();
+      typer.sync(path);
       renderCurrent();
     } else if (event.key === 'Escape') {
       path = [];
+      typer.reset();
       renderCurrent();
     }
   });
 
   window.addEventListener('resize', renderThreads);
 
-  if (!applyShotMode()) {
-    showOverlay('start');
-  }
+  // The start screen is the board plus the side panel; no modal.
+  applyShotMode();
 }

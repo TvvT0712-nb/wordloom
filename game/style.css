@@ -72,6 +72,11 @@ button.big:hover { background: #ffd76a; }
 #btn-submit:hover { background: #2a8a4c; }
 
 #side { flex: 1; background: #241f4d; border: 2px solid #4a3f7d; border-radius: 14px; padding: 16px 20px; }
+#start-row { margin-bottom: 14px; }
+#start-row .big { width: 100%; }
+.start-note { margin: 8px 0 0; text-align: center; color: #d9cba6; font-size: 14px; }
+#howto { border-bottom: 1px solid #4a3f7d; padding-bottom: 10px; margin-bottom: 14px; }
+#howto .rules { font-size: 15px; }
 #side h2 { margin: 4px 0 10px; font-size: 20px; letter-spacing: 2px; color: #f2b544; }
 #found-list { margin: 0; padding-left: 24px; font-size: 18px; line-height: 1.75; }
 #found-list li { text-transform: uppercase; letter-spacing: 2px; }
@@ -84,7 +89,7 @@ button.big:hover { background: #ffd76a; }
 footer { text-align: center; margin-top: 26px; color: #7d72a8; font-size: 13px; }
 
 .overlay {
-  position: fixed; inset: 0; background: rgba(12, 9, 30, .82);
+  position: fixed; inset: 0; background: rgba(12, 9, 30, .55);
   display: flex; align-items: center; justify-content: center; z-index: 10;
   padding: 20px;
 }
