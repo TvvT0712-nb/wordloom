@@ -5,17 +5,18 @@
 //  3. Plays the real game: clicks Start, types a word, submits it, checks the
 //     score updates and a thread appears. Fails loudly on any error.
 import { spawn, execFile } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const CHROME = `${process.env.HOME}/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome`;
 const PORT = 8137;
 const BASE = `http://127.0.0.1:${PORT}`;
-const SHOTS = [
-  { name: '1-start.jpg', url: `${BASE}/?shot=start&seed=1` },
-  { name: '2-play.jpg', url: `${BASE}/?shot=play&seed=1` },
-  { name: '3-end.jpg', url: `${BASE}/?shot=end&seed=1` },
-];
+// The staged states come from shots.json (the dossier's own source of truth),
+// so the seed can never drift between the screenshots and the submission.
+const SHOTS = JSON.parse(readFileSync('shots.json', 'utf8')).map((s) => ({
+  name: s.name,
+  url: `${BASE}/${s.query}`,
+}));
 
 function launchChrome(port) {
   return spawn(CHROME, [

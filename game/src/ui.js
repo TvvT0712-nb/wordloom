@@ -85,6 +85,17 @@ function renderHud() {
   $('tapestry').textContent = game.goalMet
     ? 'DONE!'
     : `${game.found.length}/${TAPESTRY_GOAL}`;
+  // The tapestry strip: one segment per tapestry word, filled with that
+  // word's thread colour. The goal reads at a glance (and at judge scale)
+  // without reading any panel text.
+  const strip = $('tapestry-strip');
+  strip.innerHTML = '';
+  for (let k = 0; k < TAPESTRY_GOAL; k++) {
+    const seg = document.createElement('span');
+    seg.className = 'tapestry-seg' + (k < game.threads.length ? ' filled' : '');
+    if (k < game.threads.length) seg.style.background = THREAD_COLORS[k % THREAD_COLORS.length];
+    strip.appendChild(seg);
+  }
   const list = $('found-list');
   list.innerHTML = '';
   game.threads.forEach((t, k) => {
@@ -251,12 +262,16 @@ function rankedWords(game) {
 
 function autoPlay(count) {
   let done = 0;
+  let last = null;
   for (const { p } of rankedWords(game)) {
     if (done >= count) break;
     const res = submitPath(game, p);
-    if (res.ok) done++;
+    if (res.ok) {
+      done++;
+      last = res;
+    }
   }
-  return done;
+  return last;
 }
 
 function applyShotMode() {
@@ -279,7 +294,7 @@ function applyShotMode() {
     return true;
   }
   if (shot === 'play') {
-    autoPlay(4);
+    const last = autoPlay(6);
     // Leave a long word half-traced so the shot shows a path in progress:
     // prefer 5+ letters crossing at least 2 threads, fall back to any crossing word.
     const staged = rankedWords(game);
@@ -292,15 +307,23 @@ function applyShotMode() {
     renderThreads();
     renderHud();
     renderCurrent();
-    const last = game.threads[game.threads.length - 1];
+    // The message reports the last woven word's ACTUAL points (with bonuses),
+    // not a recomputation that would drop the long-word/tapestry bonuses.
     if (last) {
-      say(`“${last.word.toUpperCase()}” woven for +${last.word.length * 10 + last.crossings * 25} points — crossed ${last.crossings} thread${last.crossings === 1 ? '' : 's'}!`, 'good');
+      const extra = last.crossings
+        ? ` — crossed ${last.crossings} thread${last.crossings === 1 ? '' : 's'}!`
+        : ' — first thread woven!';
+      const bonus = last.bonuses.map((b) =>
+        b.kind === 'long' ? ' Long word +20!' : ' Tapestry complete! +100!',
+      ).join('');
+      say(`“${last.word.toUpperCase()}” woven for +${last.points} points${extra}${bonus}`, 'good');
     }
+    $('start-row').hidden = true; // mid-game: no Start CTA while the clock runs
     hideOverlay();
     return true;
   }
   if (shot === 'end') {
-    autoPlay(6);
+    autoPlay(10);
     game.timeLeft = 0;
     game.over = true;
     renderThreads();
@@ -321,6 +344,7 @@ function applyShotMode() {
       li.textContent = w;
       list.appendChild(li);
     }
+    $('start-row').hidden = true; // finished game: no Start CTA behind the panel
     showOverlay();
     return true;
   }

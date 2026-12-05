@@ -274,6 +274,29 @@ test('typer returns null when the letter cannot continue the path', () => {
   assert.equal(typer.type(missing), null);
 });
 
+test('longest-first crossing play weaves 10 words and completes the tapestry on seed 3', () => {
+  // Guards the round-2 staging premise: the ?shot=play/?shot=end states weave
+  // longest-first with the crossing rule, exactly as ui.js autoPlay does.
+  // Seed 3 (not 1): its board offers 6+ letter words, so the staged shots
+  // demonstrate the long-word +20 as well as the tapestry +100.
+  const game = createGame(3);
+  const ranked = () => findableWords(game)
+    .filter((w) => !game.found.includes(w))
+    .map((w) => ({ w, p: game.pathFor(w) }))
+    .filter((c) => c.p)
+    .sort((a, b) => b.w.length - a.w.length || a.w.localeCompare(b.w));
+  let woven = 0;
+  for (const { p } of ranked()) {
+    if (woven >= 10) break;
+    const res = submitPath(game, p);
+    if (res.ok) woven++;
+  }
+  assert.ok(woven >= 10, `only ${woven} words woven`);
+  assert.equal(game.goalMet, true);
+  assert.ok(game.score >= 1000, `score only ${game.score}`);
+  assert.ok(game.stats().bestWord.length >= 6, `best word only ${game.stats().bestWord}`);
+});
+
 test('game ends after the timer and reports stats', () => {
   const game = createGame(11);
   const words = findableWords(game);
